@@ -134,10 +134,11 @@ class DoctorController extends Controller
     public function saveSchedule(Request $request, Doctor $doctor)
 {
     $data = $request->validate([
-        'days'        => 'required|array',
-        'start_time'  => 'required',
-        'end_time'    => 'required',
-        'max_per_day' => 'required|integer|min:1'
+        'days'          => 'required|array',
+        'start_time'    => 'required',
+        'end_time'      => 'required',
+        'slot_duration' => 'required|integer|in:10,15,20,30,60', // ✅ ADDED
+        'max_per_day'   => 'required|integer|min:1',
     ]);
 
     // Convert "08:00" to "08:00:00"
@@ -149,14 +150,14 @@ class DoctorController extends Controller
         return back()->withErrors(['end_time' => 'End time must be later than start time.']);
     }
 
-    // Save schedule
     $doctor->schedule()->updateOrCreate(
         [],
         [
-            'days'        => implode(',', $data['days']),
-            'start_time'  => $start,
-            'end_time'    => $end,
-            'max_per_day' => $data['max_per_day'],
+            'days'          => implode(',', $data['days']),
+            'start_time'    => $start,
+            'end_time'      => $end,
+            'slot_duration' => (int) $data['slot_duration'], // ✅ ADDED
+            'max_per_day'   => $data['max_per_day'],
         ]
     );
 

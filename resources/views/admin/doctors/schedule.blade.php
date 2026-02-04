@@ -157,7 +157,7 @@
                                    id="day_{{ $day }}"
                                    @checked(in_array($day, $scheduleDays))>
 
-                            <label class="form-check-label text-capitalize ms-1" 
+                            <label class="form-check-label text-capitalize ms-1"
                                    for="day_{{ $day }}">
                                 {{ $day }}
                             </label>
@@ -213,6 +213,31 @@
                 </select>
             </div>
 
+        </div>
+
+
+        {{-- ===========================
+               SLOT DURATION
+        ============================ --}}
+        <div class="section-title">
+            <i class="fa-solid fa-stopwatch me-2"></i>
+            Slot Duration
+        </div>
+
+        <div class="mb-4">
+            <label class="form-label">Minutes per Patient</label>
+            @php
+                $durations = [10, 15, 20, 30, 60];
+                $current = $schedule->slot_duration ?? 30;
+            @endphp
+
+            <select name="slot_duration" class="form-select shadow-sm" required>
+                @foreach($durations as $d)
+                    <option value="{{ $d }}" @selected((int)$current === (int)$d)>
+                        {{ $d }} minutes
+                    </option>
+                @endforeach
+            </select>
         </div>
 
 

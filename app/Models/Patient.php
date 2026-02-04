@@ -17,6 +17,8 @@ class Patient extends Model
     'other_details',
     'priority_level',
     'priority_label',
+    'is_pregnant',
+    'is_pwd',
     ];
 
 

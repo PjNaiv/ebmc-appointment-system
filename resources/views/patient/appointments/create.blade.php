@@ -64,6 +64,9 @@
     }
 </style>
 
+@php
+    $today = now()->toDateString();
+@endphp
 
 <div class="booking-card mx-auto" style="max-width: 720px;">
 
@@ -97,6 +100,7 @@
         <div class="alert alert-info mt-2">
             <div id="days"></div>
             <div id="time"></div>
+            <div id="duration"></div>
             <div id="limit"></div>
         </div>
     </div>
@@ -104,7 +108,13 @@
     {{-- STEP 4 --}}
     <div class="mb-4">
         <label class="step-label">Step 4: Appointment Date</label>
-        <input type="date" id="date" class="form-control mt-2" disabled>
+        <input
+            type="date"
+            id="date"
+            class="form-control mt-2"
+            min="{{ $today }}"
+            disabled
+        >
     </div>
 
     {{-- STEP 5 --}}
@@ -131,7 +141,7 @@
         <input type="hidden" name="appointment_time" id="final_time">
         <input type="hidden" name="reason" id="final_reason">
 
-        {{-- 🔥 button always clickable; server-side will validate --}}
+        {{-- button always clickable; server-side will validate --}}
         <button type="submit" class="btn btn-primary w-100 py-2" id="submitBtn">
             Confirm Appointment
         </button>
@@ -147,17 +157,42 @@
 <script>
 let schedule = null;
 
+const urlDoctorsByDept = (deptId) => `{{ url('/doctors-by-department') }}/${deptId}`;
+const urlSchedule      = (doctorId) => `{{ url('/patient/appointments/schedule') }}/${doctorId}`;
+const urlBookedTimes   = (doctorId, date) => `{{ url('/patient/appointments/booked') }}/${doctorId}/${date}`;
+
+
 // LOAD DOCTORS
 document.getElementById('department').addEventListener('change', async function () {
 
-    let deptId = this.value;
+    const deptId = this.value;
+
     const doctorSelect = document.getElementById('doctor');
-    doctorSelect.innerHTML = '<option>Loading...</option>';
+    const dateInput = document.getElementById('date');
+    const timeSelect = document.getElementById('time-select');
+    const reasonInput = document.getElementById('reason');
+
+    // Reset downstream fields
+    doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
     doctorSelect.disabled = true;
+    schedule = null;
+
+    document.getElementById('schedule-box').classList.add('d-none');
+
+    dateInput.value = '';
+    dateInput.disabled = true;
+
+    timeSelect.innerHTML = '<option value="">Select Time</option>';
+    timeSelect.disabled = true;
+
+    reasonInput.value = '';
+    reasonInput.disabled = true;
 
     if (!deptId) return;
 
-    const res = await fetch(`/doctors-by-department/${deptId}`);
+    doctorSelect.innerHTML = '<option>Loading...</option>';
+
+    const res = await fetch(urlDoctorsByDept(deptId));
     const data = await res.json();
 
     doctorSelect.innerHTML = '<option value="">Select Doctor</option>';
@@ -175,21 +210,31 @@ document.getElementById('doctor').addEventListener('change', async function () {
     const doctorId = this.value;
     if (!doctorId) return;
 
-    const res = await fetch(`/patient/appointments/schedule/${doctorId}`);
+    const dateInput = document.getElementById('date');
+    const timeSelect = document.getElementById('time-select');
+    const reasonInput = document.getElementById('reason');
+
+    // Reset date/time/reason each time doctor changes
+    dateInput.value = '';
+    dateInput.disabled = true;
+
+    timeSelect.innerHTML = '<option value="">Select Time</option>';
+    timeSelect.disabled = true;
+
+    reasonInput.value = '';
+    reasonInput.disabled = true;
+
+    const res = await fetch(urlSchedule(doctorId));
     schedule = await res.json();
 
     if (!schedule) {
         alert("This doctor has no schedule.");
         document.getElementById('schedule-box').classList.add('d-none');
-        document.getElementById('date').disabled = true;
-        document.getElementById('time-select').disabled = true;
-        document.getElementById('reason').disabled = true;
         return;
     }
 
-    // Display AM/PM times using model accessors
-    let startAMPM = schedule.start_time_ampm ?? schedule.start_time;
-    let endAMPM   = schedule.end_time_ampm ?? schedule.end_time;
+    const startAMPM = schedule.start_time_ampm ?? schedule.start_time;
+    const endAMPM   = schedule.end_time_ampm ?? schedule.end_time;
 
     document.getElementById('schedule-box').classList.remove('d-none');
 
@@ -199,10 +244,14 @@ document.getElementById('doctor').addEventListener('change', async function () {
     document.getElementById('time').innerHTML =
         "<strong>Time:</strong> " + startAMPM + " - " + endAMPM;
 
+    document.getElementById('duration').innerHTML =
+        "<strong>Slot Duration:</strong> " + (schedule.slot_duration ?? 30) + " minutes";
+
     document.getElementById('limit').innerHTML =
         "<strong>Max Per Day:</strong> " + schedule.max_per_day;
 
-    document.getElementById('date').disabled = false;
+    // Enable date picker now
+    dateInput.disabled = false;
 });
 
 
@@ -222,7 +271,7 @@ document.getElementById('date').addEventListener('change', async function () {
     }
 
     const dayName = chosen.toLocaleString('en-US', { weekday: 'long' }).toLowerCase();
-    const allowed = schedule.days_array;
+    const allowed = schedule.days_array || [];
 
     if (!allowed.includes(dayName)) {
         alert("Doctor is unavailable on this day.");
@@ -231,16 +280,19 @@ document.getElementById('date').addEventListener('change', async function () {
     }
 
     const doctorId = document.getElementById('doctor').value;
-    const res = await fetch(`/patient/appointments/booked/${doctorId}/${this.value}`);
-    const booked = await res.json();
+    const res = await fetch(urlBookedTimes(doctorId, this.value));
+    let booked = await res.json();
 
-    if (booked.length >= schedule.max_per_day) {
+    // Normalize bookedTimes to HH:MM
+    booked = (booked || []).map(t => String(t).substring(0,5));
+
+    if (booked.length >= (schedule.max_per_day ?? 0)) {
         alert("Sorry, this day is fully booked.");
         this.value = "";
         return;
     }
 
-    generateTimes(schedule.start_time, schedule.end_time, booked);
+    generateTimes(schedule.start_time, schedule.end_time, schedule.slot_duration ?? 30, booked);
 
     document.getElementById('time-select').disabled = false;
     document.getElementById('reason').disabled = false;
@@ -250,30 +302,36 @@ document.getElementById('date').addEventListener('change', async function () {
 // ===============================
 // TIME SLOT GENERATOR (AM/PM)
 // ===============================
-function generateTimes(start, end, bookedTimes = []) {
+function generateTimes(start, end, slotDuration, bookedTimes = []) {
 
-    let select = document.getElementById('time-select');
+    const select = document.getElementById('time-select');
     select.innerHTML = '<option value="">Select Time</option>';
 
-    let [sh, sm] = start.split(':').map(Number);
-    let [eh, em] = end.split(':').map(Number);
+    // Ensure "HH:MM"
+    start = String(start).substring(0,5);
+    end   = String(end).substring(0,5);
+
+    const [sh, sm] = start.split(':').map(Number);
+    const [eh, em] = end.split(':').map(Number);
 
     let cur = sh * 60 + sm;
-    let stop = eh * 60 + em;
+    const stop = eh * 60 + em;
+
+    const step = parseInt(slotDuration, 10) || 30;
 
     while (cur < stop) {
 
-        let h = Math.floor(cur / 60);
-        let m = cur % 60;
-        let mm = String(m).padStart(2, '0');
+        const h = Math.floor(cur / 60);
+        const m = cur % 60;
+        const mm = String(m).padStart(2, '0');
 
         // 12-hour AM/PM display
-        let suffix = h >= 12 ? "PM" : "AM";
-        let h12 = (h % 12) || 12;
-        let display = `${h12}:${mm} ${suffix}`;
+        const suffix = h >= 12 ? "PM" : "AM";
+        const h12 = (h % 12) || 12;
+        const display = `${h12}:${mm} ${suffix}`;
 
         // 24-hour value sent to backend
-        let value = `${String(h).padStart(2, '0')}:${mm}`;
+        const value = `${String(h).padStart(2, '0')}:${mm}`;
 
         if (bookedTimes.includes(value)) {
             select.innerHTML += `<option value="${value}" disabled>${display} (Booked)</option>`;
@@ -281,10 +339,9 @@ function generateTimes(start, end, bookedTimes = []) {
             select.innerHTML += `<option value="${value}">${display}</option>`;
         }
 
-        cur += 30;
+        cur += step;
     }
 }
-
 
 
 // SUBMIT: copy visible selections into hidden fields

@@ -12,6 +12,7 @@ class DoctorSchedule extends Model
         'days',
         'start_time',
         'end_time',
+        'slot_duration',
         'max_per_day',
     ];
 

@@ -11,9 +11,14 @@ class SmsLog extends Model
 
     protected $fillable = [
         'appointment_id',
+        'type',
         'phone_number',
         'message',
         'status',
+        'api_result',
+        'error_message',
+        'attempts',
+        'provider_message_id',
     ];
 
     public function appointment()
